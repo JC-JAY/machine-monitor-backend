@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from simulator import generate_vibration
 from vibration import dominant_frequency
 import numpy as np
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
 
@@ -97,6 +98,14 @@ model = load("vibration_model.joblib")
 #         "risk": risk
 #     }
 
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*","https://machine-monitor-backend.onrender.com/analyze" ],  # allow all origins (OK for demo)
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 @app.get("/analyze")
 def analyze():
     samples = generate_vibration(freq=80)  # simulated
