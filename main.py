@@ -106,16 +106,66 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# @app.get("/analyze")
+# def analyze():
+#     samples = generate_vibration(freq=80)  # simulated
+#     fft = np.abs(np.fft.rfft(samples))
+#     freqs = np.fft.rfftfreq(len(samples), 1 / 1000)
+
+#     dominant_freq = freqs[np.argmax(fft)]
+#     high_freq_energy = np.sum(fft[freqs > 200])
+
+#     # ----- FAULT CLASSIFICATION -----
+#     if dominant_freq < 30:
+#         fault = "NORMAL"
+#         risk = "LOW"
+#     elif dominant_freq < 70:
+#         fault = "IMBALANCE"
+#         risk = "MEDIUM"
+#     elif dominant_freq < 120:
+#         fault = "MISALIGNMENT"
+#         risk = "MEDIUM"
+#     elif high_freq_energy > 100:
+#         fault = "BEARING FAULT"
+#         risk = "HIGH"
+#     else:
+#         fault = "UNKNOWN"
+#         risk = "LOW"
+
+#     return {
+#         "frequency": round(float(dominant_freq), 2),
+#         "health": "CRITICAL" if risk == "HIGH" else "WARNING" if risk == "MEDIUM" else "NORMAL",
+#         "fault": fault,
+#         "risk": risk,
+#         "fft": fft[:64].tolist(),
+#         "signal": samples[:128],
+#         "trend": "Increasing" if risk != "LOW" else "Stable"
+#     }
+from fastapi import Query
+import numpy as np
+
 @app.get("/analyze")
-def analyze():
-    samples = generate_vibration(freq=80)  # simulated
+def analyze(machine: str = Query("Motor-1")):
+    # ---------------- MACHINE PROFILES ----------------
+    machine_profiles = {
+        "Motor-1": 80,
+        "Pump-2": 120,
+        "Fan-3": 160,
+    }
+
+    base_freq = machine_profiles.get(machine, 80)
+
+    # Simulated vibration (no sensor yet)
+    samples = generate_vibration(freq=base_freq)
+
+    # FFT
     fft = np.abs(np.fft.rfft(samples))
     freqs = np.fft.rfftfreq(len(samples), 1 / 1000)
 
     dominant_freq = freqs[np.argmax(fft)]
     high_freq_energy = np.sum(fft[freqs > 200])
 
-    # ----- FAULT CLASSIFICATION -----
+    # ---------------- FAULT CLASSIFICATION ----------------
     if dominant_freq < 30:
         fault = "NORMAL"
         risk = "LOW"
@@ -132,12 +182,44 @@ def analyze():
         fault = "UNKNOWN"
         risk = "LOW"
 
+    # ---------------- HEALTH ----------------
+    health = (
+        "CRITICAL" if risk == "HIGH"
+        else "WARNING" if risk == "MEDIUM"
+        else "NORMAL"
+    )
+
+# ---------------- ANOMALY HEATMAP ----------------
+    band_size = 5  # frequency bins per band
+    heatmap = []
+
+    for i in range(0, len(fft[:64]), band_size):
+        band_energy = np.mean(fft[i:i + band_size])
+        heatmap.append(round(float(band_energy), 2))
+
+    # Normalize heatmap (0–1)
+    max_energy = max(heatmap) if max(heatmap) > 0 else 1
+    heatmap = [round(h / max_energy, 2) for h in heatmap]
+
+    # return {
+    #     "machine": machine,
+    #     "frequency": round(float(dominant_freq), 2),
+    #     "health": health,
+    #     "fault": fault,
+    #     "risk": risk,
+    #     "fft": fft[:64].tolist(),
+    #     "signal": samples[:128],
+    #     "trend": "Increasing" if risk != "LOW" else "Stable"
+    # }
     return {
-        "frequency": round(float(dominant_freq), 2),
-        "health": "CRITICAL" if risk == "HIGH" else "WARNING" if risk == "MEDIUM" else "NORMAL",
-        "fault": fault,
-        "risk": risk,
-        "fft": fft[:64].tolist(),
-        "signal": samples[:128],
-        "trend": "Increasing" if risk != "LOW" else "Stable"
-    }
+    "machine": machine,
+    "frequency": round(float(dominant_freq), 2),
+    "health": health,
+    "fault": fault,
+    "risk": risk,
+    "fft": fft[:64].tolist(),
+    "signal": samples[:128],
+    "heatmap": heatmap,   # 🔥 NEW
+    "trend": "Increasing" if risk != "LOW" else "Stable"
+}
+
