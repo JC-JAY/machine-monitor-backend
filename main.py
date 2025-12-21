@@ -9,6 +9,10 @@ app = FastAPI()
 
 import numpy as np
 
+from collections import deque
+
+failure_history = deque(maxlen=60)
+
 def compute_fft(signal, fs):
     N = 1024  # power of 2
     signal = signal[:N]
@@ -201,6 +205,84 @@ def analyze(machine: str = Query("Motor-1")):
     max_energy = max(heatmap) if max(heatmap) > 0 else 1
     heatmap = [round(h / max_energy, 2) for h in heatmap]
 
+
+
+
+    dominant_freq = freqs[np.argmax(fft)]
+    high_freq_energy = np.sum(fft[freqs > 200])
+
+    # ---------------- FAILURE PROBABILITY (AI SCORE) ----------------
+    failure_score = 0
+
+    # Frequency-based contribution
+    if dominant_freq > 120:
+        failure_score += 40
+    elif dominant_freq > 70:
+        failure_score += 25
+    elif dominant_freq > 30:
+        failure_score += 10
+
+    # High-frequency energy (bearing wear)
+    if high_freq_energy > 150:
+        failure_score += 40
+    elif high_freq_energy > 80:
+        failure_score += 25
+
+    # Risk-based weighting
+    if risk == "HIGH":
+        failure_score += 20
+    elif risk == "MEDIUM":
+        failure_score += 10
+
+    # Cap at 100%
+    failure_probability = min(failure_score, 100)
+    
+    from datetime import datetime
+
+    failure_history.append({
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "value": failure_probability
+    })
+
+
+    samples = generate_vibration(freq=80)  # simulated signal
+    fs = 1000
+
+        # FFT
+    fft = np.abs(np.fft.rfft(samples))
+    freqs = np.fft.rfftfreq(len(samples), 1 / fs)
+
+    dominant_freq = freqs[np.argmax(fft)]
+    high_freq_energy = float(np.sum(fft[freqs > 200]))
+
+        # ---- FEATURE EXTRACTION ----
+    rms = float(np.sqrt(np.mean(np.square(samples))))
+    spectral_entropy = -np.sum(
+        (fft / np.sum(fft)) * np.log(fft / np.sum(fft) + 1e-12)
+    )
+
+        # ---- ANOMALY SCORE (0–100) ----
+    anomaly_score = min(
+        100,
+        (rms * 20) + (high_freq_energy / 50) + (spectral_entropy * 10)
+    )
+
+        # ---- FAULT & RISK ----
+    if anomaly_score < 30:
+            risk = "LOW"
+            fault = "NORMAL"
+    elif anomaly_score < 60:
+            risk = "MEDIUM"
+            fault = "IMBALANCE / MISALIGNMENT"
+    else:
+        risk = "HIGH"
+        fault = "BEARING FAULT"
+
+    health = (
+        "CRITICAL" if risk == "HIGH"
+        else "WARNING" if risk == "MEDIUM"
+        else "NORMAL"
+        )
     # return {
     #     "machine": machine,
     #     "frequency": round(float(dominant_freq), 2),
@@ -212,14 +294,66 @@ def analyze(machine: str = Query("Motor-1")):
     #     "trend": "Increasing" if risk != "LOW" else "Stable"
     # }
     return {
-    "machine": machine,
-    "frequency": round(float(dominant_freq), 2),
-    "health": health,
-    "fault": fault,
-    "risk": risk,
-    "fft": fft[:64].tolist(),
-    "signal": samples[:128],
-    "heatmap": heatmap,   # 🔥 NEW
-    "trend": "Increasing" if risk != "LOW" else "Stable"
-}
+        "frequency": round(float(dominant_freq), 2),
+        "health": "CRITICAL" if risk == "HIGH" else "WARNING" if risk == "MEDIUM" else "NORMAL",
+        "fault": fault,
+        "risk": risk,
+        "failure_probability": failure_probability,
+        "trend": "Increasing" if risk != "LOW" else "Stable",
+        "fft": fft[:64].tolist(),
+        "signal": samples[:128],
+        "history": list(failure_history) , # 🔥 NEW
+        "anomaly_score": round(anomaly_score, 1),
+        "trend": "Increasing" if risk != "LOW" else "Stable"
+    }
+
+def fleet_analysis():
+    machines = ["Motor-1", "Pump-2", "Fan-3", "Conveyor-4"]
+    results = []
+
+    for name in machines:
+        freq = np.random.choice([40, 65, 90, 140])
+        samples = generate_vibration(freq=freq)
+
+        fft = np.abs(np.fft.rfft(samples))
+        freqs = np.fft.rfftfreq(len(samples), 1 / 1000)
+
+        dominant_freq = freqs[np.argmax(fft)]
+        high_freq_energy = np.sum(fft[freqs > 200])
+        rms = np.sqrt(np.mean(samples**2))
+
+        anomaly_score = min(
+            100,
+            rms * 20 + high_freq_energy / 50
+        )
+
+        if anomaly_score < 30:
+            risk = "LOW"
+            fault = "NORMAL"
+        elif anomaly_score < 60:
+            risk = "MEDIUM"
+            fault = "IMBALANCE"
+        else:
+            risk = "HIGH"
+            fault = "BEARING FAULT"
+
+        health = (
+            "CRITICAL" if risk == "HIGH"
+            else "WARNING" if risk == "MEDIUM"
+            else "NORMAL"
+        )
+
+        results.append({
+            "machine": name,
+            "frequency": round(float(dominant_freq), 2),
+            "health": health,
+            "risk": risk,
+            "fault": fault,
+            "anomaly_score": round(anomaly_score, 1)
+        })
+
+    return results
+
+  
+        
 
