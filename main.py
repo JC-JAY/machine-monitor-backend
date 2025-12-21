@@ -306,7 +306,7 @@ def analyze(machine: str = Query("Motor-1")):
         "anomaly_score": round(anomaly_score, 1),
         "trend": "Increasing" if risk != "LOW" else "Stable"
     }
-
+@app.get("/fleet")
 def fleet_analysis():
     machines = ["Motor-1", "Pump-2", "Fan-3", "Conveyor-4"]
     results = []
